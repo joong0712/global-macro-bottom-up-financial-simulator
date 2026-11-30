@@ -13,7 +13,7 @@ def daily_ic(x,y):
     z=validate(pd.concat([x.rename("x"),y.rename("y")],axis=1))
     def one(g):
         g=g.dropna()
-        return g.x.corr(g.y,method="spearman") if len(g)>=100 else np.nan
+        return g.x.corr(g.y,method="spearman") if len(g)>=100 and g.x.nunique()>1 and g.y.nunique()>1 else np.nan
     return z.groupby(level="date").apply(one)
 
 def blocks(s):
