@@ -1,0 +1,51 @@
+name: K-SWING v26 market correlation
+on:
+  push:
+    branches: [research/k-swing-v26-indicator-discovery]
+    paths:
+      - '.github/workflows/k-swing-v26-market-correlation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: kswing-v26-market-track-a
+  cancel-in-progress: false
+jobs:
+  track-a:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r research/k_swing/requirements.txt scipy
+      - name: Verify exact correlation and date guards before download
+        run: python -m pytest -q research/k_swing/tests/test_market_correlation_v26.py
+      - name: Download only pinned 2017-2022 annual data
+        run: |
+          mkdir -p "$RUNNER_TEMP/marcap" "$RUNNER_TEMP/track-a"
+          REF=$(python -c "from research.k_swing.pipeline.config import MARCAP_REF; print(MARCAP_REF)")
+          for y in 2017 2018 2019 2020 2021 2022; do
+            curl -fsSL --retry 3 --max-time 180 -o "$RUNNER_TEMP/marcap/marcap-$y.parquet" "https://raw.githubusercontent.com/FinanceData/marcap/$REF/data/marcap-$y.parquet"
+          done
+      - name: Run daily pairwise Spearman and aggregate clusters
+        run: python -m research.k_swing.discovery_v26.market_correlation --data "$RUNNER_TEMP/marcap" --private "$RUNNER_TEMP/track-a" --out v26-track-a-public
+      - name: Publish aggregate summary
+        run: |
+          echo '## Track A market correlation' >> "$GITHUB_STEP_SUMMARY"
+          echo '\`\`\`json' >> "$GITHUB_STEP_SUMMARY"
+          cat v26-track-a-public/summary.json >> "$GITHUB_STEP_SUMMARY"
+          echo '\`\`\`' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kswing-v26-track-a-aggregate-only
+          path: v26-track-a-public/
+          retention-days: 7
+      - name: Remove private source and intermediate data
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/marcap" "$RUNNER_TEMP/track-a"
