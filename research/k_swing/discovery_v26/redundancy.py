@@ -9,10 +9,19 @@ def analyze(features):
     if not f.columns.is_unique: raise ValueError("Duplicate features")
     mats=[]; counts=[]
     for _,g in f.groupby(level="date"):
-        mats.append(g.corr(method="spearman",min_periods=100).to_numpy())
+        def safe_corr(x,y):
+            if len(x)<100 or np.unique(x).size<2 or np.unique(y).size<2:return np.nan
+            from scipy.stats import spearmanr
+            return spearmanr(x,y).statistic
+        mat=g.corr(method=safe_corr,min_periods=100)
+        for col in g:
+            if g[col].count()<100 or g[col].nunique()<2:mat.loc[col,col]=np.nan
+        mats.append(mat.to_numpy())
         a=g.notna().to_numpy(dtype=np.int64)
         counts.append(a.T@a)
-    corr=pd.DataFrame(np.nanmedian(mats,axis=0),index=f.columns,columns=f.columns)
+    stack=np.asarray(mats)
+    med=np.ma.median(np.ma.masked_invalid(stack),axis=0).filled(np.nan)
+    corr=pd.DataFrame(med,index=f.columns,columns=f.columns)
     coverage=f.notna().mean()
     dist=1-corr.abs().fillna(0).clip(0,1).to_numpy()
     np.fill_diagonal(dist,0)
