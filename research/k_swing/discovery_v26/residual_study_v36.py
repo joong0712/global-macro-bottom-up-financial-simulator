@@ -88,7 +88,22 @@ def run(root,out,method):
     del ranks,states,extra
     net=(1+y)*cost-1
     loss=np.where(np.isfinite(y),(y<=-.05).astype(float),np.nan)
-    common=ea&np.isfinite(x).all(-1)
+    valid=np.isfinite(x)
+    baseline=ea&valid[:,:,:16].all(-1)
+    common=baseline&valid[:,:,16:].all(-1)
+    coverage=[]
+    for period,(a,b) in PERIODS.items():
+        vm=(dates>=a)&(dates<=b)
+        groups={"base":baseline,"all24":common}
+        for j,k in enumerate(feature_names[16:],16):
+            groups[k]=baseline&valid[:,:,j]
+            groups["without_"+k]=baseline&valid[:,:, [i for i in range(16,24) if i!=j]].all(-1)
+        for name,mask in groups.items():
+            counts=mask[vm].sum(1)
+            coverage.append(dict(period=period,group=name,rows=int(counts.sum()),days100=int((counts>=100).sum()),median_daily=float(np.median(counts))))
+    print("COVERAGE_SUMMARY "+json.dumps(coverage),flush=True)
+    del valid,baseline,groups
+
     target=targets[...,3]
     e_common=pd.DataFrame(common,index=dates,columns=e.columns)
     folds=[(2020,"2021-2022"),(2022,"2023-2024")]
