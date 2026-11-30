@@ -1,7 +1,6 @@
 name: K-SWING v26 market correlation
 on:
-  push:
-    branches: [research/k-swing-v26-indicator-discovery]
+  pull_request:
     paths:
       - '.github/workflows/k-swing-v26-market-correlation.yml'
   workflow_dispatch:
@@ -9,9 +8,10 @@ permissions:
   contents: read
 concurrency:
   group: kswing-v26-market-track-a
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   track-a:
+    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'research/k-swing-v26-indicator-discovery'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
