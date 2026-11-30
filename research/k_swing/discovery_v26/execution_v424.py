@@ -24,9 +24,9 @@ def simulate(dates,codes,picks,op,hi,lo,cl,rawop,rawcl,base,turn,entry,target,ca
     for i,d in enumerate(dates):
         # Only existing positions can exit at this open; cash from intraday exits is unavailable for opening purchases.
         for j,t in list(pos.items()):
-            if not valid(i,j):
+            if not np.isfinite([op[i,j],rawop[i,j],base[i,j]]).all() or min(op[i,j],rawop[i,j],base[i,j])<=0:
                 t["pending"]=True;counter["blocked_days"]+=1;continue
-            if blocked(i,j):
+            if rawop[i,j]/base[i,j]-1<=-.295:
                 t["pending"]=True;counter["blocked_days"]+=1;continue
             t["mark"]=op[i,j]
             if t["pending"]:sell(j,i,op[i,j],"deferred_open")
