@@ -47,13 +47,16 @@ def _arrays(panel: Panel):
 def run(panel: Panel, picks: dict[pd.Timestamp, list[str]], horizon: int,
         signal_start: str, signal_end: str, eligible: pd.DataFrame,
         avg_turnover: pd.DataFrame, settings: config.Settings,
-        data_end: pd.Timestamp | None = None) -> Result:
+        data_end: pd.Timestamp | None = None, *, research_end: str = "2022-12-31") -> Result:
     sessions = panel.sessions
     data_end = sessions[-1] if data_end is None else pd.Timestamp(data_end)
-    if data_end >= pd.Timestamp("2023-01-01") or sessions[-1] >= pd.Timestamp("2023-01-01"):
-        raise ValueError("Research dates must remain before 2023")
+    if research_end not in ("2022-12-31", "2024-12-31"):
+        raise ValueError("Unregistered research end")
+    limit = pd.Timestamp(research_end)
+    if data_end > limit or sessions[-1] > limit:
+        raise ValueError("Research dates exceed registered development window")
     start, end = pd.Timestamp(signal_start), pd.Timestamp(signal_end)
-    if not (2019 <= start.year <= end.year <= 2022 and (start.year-2019)//2 == (end.year-2019)//2 == (data_end.year-2019)//2 and start <= end <= data_end):
+    if not (2019 <= start.year <= end.year <= limit.year and (start.year-2019)//2 == (end.year-2019)//2 == (data_end.year-2019)//2 and start <= end <= data_end):
         raise ValueError("Signal and exit must stay in one research block")
     if not sessions.is_unique or not sessions.is_monotonic_increasing or sessions.hasnans:
         raise ValueError("Invalid sessions")
