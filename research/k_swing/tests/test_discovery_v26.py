@@ -78,7 +78,11 @@ def test_sparse_bootstrap_no_warning():
         warnings.simplefilter("error")
         p=predictive.pvalue(s)
     assert 0<p<=1
-    assert p>.05
+    rng=np.random.default_rng(20261130)
+    starts=rng.integers(0,1000,size=(5000,50))
+    idx=(starts[:,:,None]+np.arange(20))%1000
+    empty=(idx>=40).all(axis=(1,2)).sum()
+    assert p==pytest.approx((1+empty)/5001)
 
 def test_insufficient_bootstrap():
     assert predictive.pvalue(pd.Series(np.ones(39)))==1.
