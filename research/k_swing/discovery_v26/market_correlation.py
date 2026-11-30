@@ -1,4 +1,4 @@
-"""Track A only: pinned market data, no forward labels or holdout input."""
+"""Track A and descriptive Track B: pinned market data, no holdout input."""
 import argparse
 import json
 from pathlib import Path
@@ -121,9 +121,23 @@ def run(root,out,private):
     for label,mask in [("2019_2020",dates.year<=2020),("2021_2022",dates.year>=2021)]:
         pd.DataFrame(aggregate(np.flatnonzero(mask)),index=names,columns=names).to_csv(out/f"correlation_{label}.csv")
     pairs=sorted([(abs(corr[i,j]),i,j) for i in range(len(names)) for j in range(i) if np.isfinite(corr[i,j])],reverse=True)
-    meta={"status":"TRACK_A_ONLY","source_ref":config.MARCAP_REF,"input_years":list(YEARS),"signal_years":[2019,2020,2021,2022],"sessions":len(dates),"tickers_ever_eligible":len(codes),"eligible_rows":eligible_rows,"features":len(names),"clusters":len(reps),"defined_pairs":len(pairs),"pairs_abs_ge_0_9":sum(v>=.9 for v,_,_ in pairs),"top_pairs":[{"a":names[i],"b":names[j],"rho":float(corr[i,j]),"valid_days":int(valid_days[i,j])} for _,i,j in pairs[:20]],"representatives":[names[i] for i in reps],"adjustment":"provisional causal KRX base-price ratios; raw volume not split-adjusted","feature_transforms":["AO divided by causal close","force index rescaled to raw KRW price units"],"forward_labels_read":False,"holdout_read":False}
+    meta={"status":"TRACK_A_ONLY","source_ref":config.MARCAP_REF,"input_years":list(YEARS),"signal_years":[2019,2020,2021,2022],"sessions":len(dates),"tickers_ever_eligible":len(codes),"eligible_rows":eligible_rows,"features":len(names),"clusters":len(reps),"defined_pairs":len(pairs),"pairs_abs_ge_0_9":int(sum(v>=.9 for v,_,_ in pairs)),"top_pairs":[{"a":names[i],"b":names[j],"rho":float(corr[i,j]),"valid_days":int(valid_days[i,j])} for _,i,j in pairs[:20]],"representatives":[names[i] for i in reps],"adjustment":"provisional causal KRX base-price ratios; raw volume not split-adjusted","feature_transforms":["AO divided by causal close","force index rescaled to raw KRW price units"],"forward_labels_read":False,"holdout_read":False}
     (out/"summary.json").write_text(json.dumps(meta,indent=2),encoding="utf-8")
     print(json.dumps(meta),flush=True)
+    from .market_patterns import forward_labels,summarize
+    e=eligible.loc[dates,codes]
+    op=p.open.loc[dates,codes]/scale.loc[dates,codes]
+    cl=(p.close.where(p.traded)).loc[dates,codes]/scale.loc[dates,codes]
+    def study(h):
+        y=forward_labels(op,cl,e,h)
+        return summarize(cube,names,y,e,dates,h)
+    # Two bounded workers keep aggregate-only outputs and memory use controlled.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        result=pd.concat(list(pool.map(study,(1,3,5,10,20))),ignore_index=True)
+    result.to_csv(out/"patterns.csv",index=False)
+    counts=result[["period","horizon","group","eligible_rows","group_rows"]].drop_duplicates()
+    counts.to_csv(out/"pattern_counts.csv",index=False)
+    print("TRACK_B_COUNTS "+counts.to_json(orient="records"),flush=True)
 
 if __name__=="__main__":
     a=argparse.ArgumentParser()
