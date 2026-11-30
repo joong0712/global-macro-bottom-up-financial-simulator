@@ -45,22 +45,22 @@ def selected_indices(score,e,fraction):
 def describe(score,y,down,e,min_names=100,fractions=(.01,.05,.10),prob=False,constant=None,auc=True):
     daily={f:np.full((len(y),5),np.nan) for f in fractions}
     counts={f:np.zeros(4,dtype=int) for f in fractions}
-    quality=[];observed=events=downs=0
+    quality=[];calibration=[];observed=events=downs=0
     base=[]
     for i,(s,t,d,m) in enumerate(zip(score,y,down,e)):
         valid=m&np.isfinite(t)&np.isfinite(d)
         n=int(valid.sum());observed+=n;events+=int((valid&(t==1)).sum());downs+=int((valid&(d==1)).sum())
         if n:base.append(t[valid].mean())
-        if m.sum()<min_names or not n:continue
-        b=t[valid].mean();nd=d[valid].mean()
+        if m.sum()<min_names:continue
+        b=t[valid].mean() if n else np.nan;nd=d[valid].mean() if n else np.nan
         pair=valid&np.isfinite(s)
+        if prob and pair.sum()>=min_names:
+            calibration.append([np.mean((s[pair]-t[pair])**2),np.mean((constant-t[pair])**2)])
         if auc and pair.sum()>=min_names and np.unique(t[pair]).size==2:
             a=s[pair];z=t[pair];n1=int(z.sum());n0=len(z)-n1
             roc=(rankdata(a)[z==1].sum()-n1*(n1+1)/2)/(n1*n0)
             ap=average_precision_score(z,a)
-            bs=np.mean((a-z)**2) if prob else np.nan
-            cb=np.mean((constant-z)**2) if prob else np.nan
-            quality.append([roc,ap,bs,cb])
+            quality.append([roc,ap])
         for f in fractions:
             ix=selected_indices(s,m,f);k=len(ix)
             if not k:continue
@@ -73,8 +73,10 @@ def describe(score,y,down,e,min_names=100,fractions=(.01,.05,.10),prob=False,con
         base_rate=float(np.mean(base)) if base else None,quality_days=len(quality),top={})
     if quality:
         z=np.asarray(quality)
-        for j,k in enumerate(("auc","average_precision","brier","constant_brier")):
+        for j,k in enumerate(("auc","average_precision")):
             out[k]=float(np.nanmean(z[:,j])) if np.isfinite(z[:,j]).any() else None
+    if calibration:
+        a=np.mean(calibration,axis=0);out.update(brier=float(a[0]),constant_brier=float(a[1]),calibration_days=len(calibration))
     for f,z in daily.items():
         good=np.isfinite(z[:,0]);c=counts[f]
         a=np.nanmean(z[good],axis=0) if good.any() else np.full(5,np.nan)
@@ -136,14 +138,15 @@ def map_grid(x,p,e,names):
             y=pp["close"] if kind=="close" else pp["high"]
             d=pp["close"] if kind=="close" else pp["low"]
             ok=np.isfinite(y)&np.isfinite(d);n=int(ok.sum())
+            selected[j,:,0]+=top.sum(0)
             if not n:continue
             win=ok&(y>=thr-1e-12);lose=ok&(d<=-thr+1e-12)
             w=int(win.sum());l=int(lose.sum())
             counts[j]+=[n,w,l];rates[j]+=[1,w/n,l/n]
             if w>=5 and n-w>=5:
                 con[j]+=aa[win].mean(0)-aa[ok&~win].mean(0);con_days[j]+=1
-            sel=top.sum(0);obs=top[ok].sum(0);hit=top[win].sum(0)
-            selected[j,:,0]+=sel;selected[j,:,1]+=obs;selected[j,:,2]+=hit
+            obs=top[ok].sum(0);hit=top[win].sum(0)
+            selected[j,:,1]+=obs;selected[j,:,2]+=hit
             z=obs>0;per[j,z,0]+=1;per[j,z,1]+=hit[z]/obs[z];per[j,z,2]+=w/n
     rows=[]
     for j,(kind,t) in enumerate(specs):
