@@ -141,6 +141,8 @@ def run(root,out,private):
     counts=result[["period","horizon","group","eligible_rows","group_rows"]].drop_duplicates()
     counts.to_csv(out/"pattern_counts.csv",index=False)
     print("TRACK_B_COUNTS "+counts.to_json(orient="records"),flush=True)
+    from .followup_v26 import run as run_followup
+    run_followup(p,scale,dates,codes,eligible,cube,names,reps,prepared,out)
 
 if __name__=="__main__":
     a=argparse.ArgumentParser()
