@@ -9,8 +9,11 @@ def pvalue(s):
     centered=x-np.nanmean(x)
     starts=rng.integers(0,len(x),size=(5000,int(np.ceil(len(x)/20))))
     idx=(starts[:,:,None]+np.arange(20))%len(x)
-    means=np.nanmean(centered[idx.reshape(5000,-1)[:,:len(x)]],axis=1)
-    return (1+np.sum(means>=np.nanmean(x)))/5001
+    samples=centered[idx.reshape(5000,-1)[:,:len(x)]]
+    counts=np.isfinite(samples).sum(axis=1)
+    means=np.divide(np.nansum(samples,axis=1),counts,out=np.full(5000,np.nan),where=counts>0)
+    # Undefined draws count against rejection, never as evidence for it.
+    return (1+np.sum((means>=np.nanmean(x)) | ~np.isfinite(means)))/5001
 
 def analyze(features,targets):
     f=validate(features); t=validate(targets)
