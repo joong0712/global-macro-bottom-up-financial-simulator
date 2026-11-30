@@ -1,0 +1,53 @@
+name: K-SWING v41 direction path
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/k-swing-v41-direction-path.yml'
+      - 'research/k_swing/discovery_v26/*v41.py'
+      - 'research/k_swing/tests/test_direction_path_v41.py'
+permissions:
+  contents: read
+concurrency:
+  group: kswing-v41-direction-path
+  cancel-in-progress: true
+jobs:
+  discovery:
+    if: github.head_ref == 'research/k-swing-v41-direction-path'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        method: [surge, trend]
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r research/k_swing/requirements.txt scipy scikit-learn==1.5.2 gplearn==0.4.2 lightgbm==4.6.0
+      - name: Verify all trees, causal guards and selection
+        run: python -m pytest -q research/k_swing/tests/test_direction_path_v41.py research/k_swing/tests/test_direction_v40.py research/k_swing/tests/test_winner_v39.py research/k_swing/tests/test_engine_v38.py research/k_swing/tests/test_pool_v37.py research/k_swing/tests/test_residual_v36.py research/k_swing/tests/test_barrier_v35.py research/k_swing/tests/test_stop_v34.py research/k_swing/tests/test_quantile_v33.py research/k_swing/tests/test_distribution_v32.py research/k_swing/tests/test_net_indicator_v31.py research/k_swing/tests/test_expression_v29.py research/k_swing/tests/test_symbolic_v28.py research/k_swing/tests/test_path_v28.py research/k_swing/tests/test_expanded_study.py research/k_swing/tests/test_causal_backtest_v26.py
+      - name: Download only pinned 2017-2024 data
+        run: |
+          mkdir -p "$RUNNER_TEMP/marcap"
+          REF=$(python -c "from research.k_swing.pipeline.config import MARCAP_REF; print(MARCAP_REF)")
+          test "$REF" = 94c138df4bf7376be8d28f979edb14020e2a547a
+          for y in 2017 2018 2019 2020 2021 2022 2023 2024; do
+            curl -fsSL --retry 3 --max-time 180 -o "$RUNNER_TEMP/marcap/marcap-$y.parquet" "https://raw.githubusercontent.com/FinanceData/marcap/$REF/data/marcap-$y.parquet"
+          done
+      - name: Evaluate directional trajectories and two-stage forecasts
+        run: python -m research.k_swing.discovery_v26.direction_path_study_v41 --data "$RUNNER_TEMP/marcap" --out trajectory-public --method ${{ matrix.method }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kswing-v41-direction-path-${{ matrix.method }}-aggregate
+          path: trajectory-public/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Remove downloaded data
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/marcap"
