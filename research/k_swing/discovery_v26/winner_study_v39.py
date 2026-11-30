@@ -150,11 +150,19 @@ def run(root,out,method):
             desc.append(row)
     hp=holm(pv)
     for z in desc:z["holm"]=hp[z["period"]+":"+z["feature"]]
+    out.mkdir(parents=True,exist_ok=True)
+    (out/"winner_descriptive.json").write_text(json.dumps(clean(dict(method=method,counts=counts,contrasts=desc,holdout_read=False)),allow_nan=False,indent=2))
+    print("WINNER_DESCRIPTIVE "+json.dumps(clean(dict(method=method,counts=counts,contrasts=desc)),allow_nan=False),flush=True)
     folds=[];e_common=pd.DataFrame(signal,index=dates,columns=e.columns)
     for end,period in [(2020,"2021-2022"),(2022,"2023-2024")]:
         a,b=PERIODS[period];vm=(dates>=a)&(dates<=b)
         tm=prior_mask(years,end,h=20);inner=(years==end)&prior_mask(years,end+1,h=20)
         train=prior_mask(years,end+1,h=20)
+        sample_days=int(((signal[tm]&np.isfinite(event[tm])).sum(1)>=100).sum())
+        inner_days=int(((signal[inner]&np.isfinite(event[inner])).sum(1)>=100).sum())
+        if sample_days<100 or inner_days<100:
+            folds.append(dict(period=period,abstained="INSUFFICIENT_SAMPLE",train_days=sample_days,inner_days=inner_days,audits={},indicators={}))
+            continue
         base=fit(x[tm,:,:16],event[tm],signal[tm])
         ib=np.clip(predict(base,x[inner,:,:16],signal[inner]),0,1)
         baseline=event_metrics(ib,event[inner],gross[inner],event_net[inner],signal[inner])
@@ -198,7 +206,7 @@ def run(root,out,method):
     report=clean(dict(status="DEVELOPMENT_ONLY",holdout_read=False,method=method,counts=counts,contrasts=desc,folds=folds))
     out.mkdir(parents=True,exist_ok=True)
     (out/"winner_summary.json").write_text(json.dumps(report,allow_nan=False,indent=2))
-    compact=[dict(period=f["period"],audits={k:{j:v for j,v in a.items() if j!="trials"} for k,a in f["audits"].items()},indicators={k:dict(event=v["event"],net_cagr=v["net"]["strategy_cagr_pct"],gross_cagr=v["gross"]["strategy_cagr_pct"],failure=v["failure"],economic_pass=v["economic_pass"]) for k,v in f["indicators"].items()}) for f in folds]
+    compact=[dict(period=f["period"],abstained=f.get("abstained"),train_days=f.get("train_days"),inner_days=f.get("inner_days"),audits={k:{j:v for j,v in a.items() if j!="trials"} for k,a in f["audits"].items()},indicators={k:dict(event=v["event"],net_cagr=v["net"]["strategy_cagr_pct"],gross_cagr=v["gross"]["strategy_cagr_pct"],failure=v["failure"],economic_pass=v["economic_pass"]) for k,v in f["indicators"].items()}) for f in folds]
     print("WINNER_SUMMARY "+json.dumps(clean(dict(method=method,counts=counts,contrasts=desc,folds=compact,holdout_read=False)),allow_nan=False),flush=True)
 
 def path_diagnostic(score,targets,close,eligible):
