@@ -1,0 +1,21 @@
+name: K-SWING v430 minute integrity tests
+on:
+  pull_request:
+    paths:
+      - 'research/k_swing/discovery_v26/*v430.py'
+      - 'research/k_swing/tests/test_kis_collect_v430.py'
+      - '.github/workflows/k-swing-v430-kis-minute-tests.yml'
+permissions:
+  contents: read
+jobs:
+  tests:
+    if: github.head_ref == 'research/k-swing-v430-kis-minute'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r research/k_swing/requirements.txt scipy scikit-learn==1.5.2 requests
+      - run: python -m pytest -q research/k_swing/tests/test_kis_collect_v430.py
