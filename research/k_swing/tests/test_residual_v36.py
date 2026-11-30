@@ -40,3 +40,16 @@ def test_partial():
     c=rng.normal(size=(300,2));z=rng.normal(size=300)
     assert partial_rank(z,z+.1*c[:,0],c)>.95
     assert np.isnan(partial_rank(z,z,np.column_stack([c[:,0],c[:,0]])))
+
+
+def test_neutral_gap_is_observed_not_negative_or_missing():
+    from research.k_swing.discovery_v26.residual_v36 import conditional_difference
+    d=pd.bdate_range("2023-01-02",periods=20)
+    g=pd.DataFrame([1.]*5+[-1.]*5+[0.]*10,index=d)
+    x=pd.DataFrame([.02]*5+[-.01]*5+[.5]*10,index=d)
+    valid=g.notna()&x.notna()
+    z=conditional_difference(x,g.gt(0),valid,negative=g.lt(0))
+    assert z.iloc[-1,0]==pytest.approx(.03)
+    g.iloc[0,0]=np.nan
+    z=conditional_difference(x,g.gt(0),g.notna()&x.notna(),negative=g.lt(0))
+    assert np.isnan(z.iloc[-1,0])
