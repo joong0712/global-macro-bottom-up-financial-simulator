@@ -1,0 +1,57 @@
+name: K-SWING v28 path indicators
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/k-swing-v28-path.yml'
+      - 'research/k_swing/discovery_v26/path*.py'
+      - 'research/k_swing/tests/test_path_v28.py'
+permissions:
+  contents: read
+concurrency:
+  group: kswing-v28-path
+  cancel-in-progress: true
+jobs:
+  research:
+    if: github.head_ref == 'research/k-swing-v28-indicator-discovery'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        track: [performance, redundancy]
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r research/k_swing/requirements.txt scipy
+      - name: Verify formula, causal guards and exact correlations
+        run: python -m pytest -q research/k_swing/tests/test_path_v28.py research/k_swing/tests/test_expanded_study.py research/k_swing/tests/test_liquidity_v27.py research/k_swing/tests/test_portfolio_study_v26.py research/k_swing/tests/test_causal_backtest_v26.py research/k_swing/tests/test_market_correlation_v26.py research/k_swing/tests/test_indicators_v26.py
+      - name: Download only pinned 2017-2024 development files
+        run: |
+          mkdir -p "$RUNNER_TEMP/marcap"
+          REF=$(python -c "from research.k_swing.pipeline.config import MARCAP_REF; print(MARCAP_REF)")
+          test "$REF" = 94c138df4bf7376be8d28f979edb14020e2a547a
+          for y in 2017 2018 2019 2020 2021 2022 2023 2024; do
+            curl -fsSL --retry 3 --max-time 180 -o "$RUNNER_TEMP/marcap/marcap-$y.parquet" "https://raw.githubusercontent.com/FinanceData/marcap/$REF/data/marcap-$y.parquet"
+          done
+      - name: Fixed performance and portfolio diagnostics
+        if: matrix.track == 'performance'
+        run: python -m research.k_swing.discovery_v26.path_study --data "$RUNNER_TEMP/marcap" --out v28-public
+      - name: Legacy and component redundancy
+        if: matrix.track == 'redundancy'
+        run: python -m research.k_swing.discovery_v26.path_redundancy --data "$RUNNER_TEMP/marcap" --out v28-public --private "$RUNNER_TEMP/v28-private"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kswing-v28-${{ matrix.track }}-aggregate-only
+          path: v28-public/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Remove raw and intermediate data
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/marcap" "$RUNNER_TEMP/v28-private"
