@@ -34,3 +34,16 @@ def test_diagnosis():
     codes={z["code"] for z in x["findings"]}
     assert {"RANK_ABSOLUTE_GAP","COST_SENSITIVE","FREQUENT_STOPS","STOP_OVERRUN"}<=codes
     assert "redundancy" in x["unmeasured"] and "INSUFFICIENT_GROSS_EDGE" not in codes
+
+
+def test_external_gate():
+    import pandas as pd
+    import pytest
+    from research.k_swing.discovery_v26.source_gate_v38 import validate_external
+    f=pd.DataFrame({"security_id":["A"],"observed_date":["2023-01-01"],"available_date":["2023-01-03"],
+        "revision_id":["r1"],"source_ref":["DART receipt"],"value":[1.]})
+    d=pd.bdate_range("2023-01-02",periods=10)
+    g=validate_external(f,d,"DART")
+    assert g.first_usable_session.iloc[0]==pd.Timestamp("2023-01-04")
+    f.loc[0,"available_date"]="2025-01-03"
+    with pytest.raises(ValueError,match="held-out"):validate_external(f,d,"DART")
