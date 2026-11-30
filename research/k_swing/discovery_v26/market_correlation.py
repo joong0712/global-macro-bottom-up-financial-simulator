@@ -68,6 +68,13 @@ def run(root,out,private):
     if len(dates)==0 or len(codes)<100:raise ValueError("Insufficient historical universe")
     # Forward-only adjustment: no future corporate action enters earlier features.
     scale=p.factor.cumprod()
+    from .market_patterns import prepare_labels,array_labels,summarize
+    e=eligible.loc[dates,codes]
+    op=p.open.loc[dates,codes]/scale.loc[dates,codes]
+    cl=(p.close.where(p.traded)).loc[dates,codes]/scale.loc[dates,codes]
+    prepared=prepare_labels(op,cl,e)
+    print(f"Track B preflight: {len(prepared[3])} unique ordered sessions; {prepared[2].sum()} eligible rows",flush=True)
+    del e,op,cl
     private.mkdir(parents=True,exist_ok=True)
     out.mkdir(parents=True,exist_ok=True)
     cube=None; names=None
@@ -124,13 +131,9 @@ def run(root,out,private):
     meta={"status":"TRACK_A_ONLY","source_ref":config.MARCAP_REF,"input_years":list(YEARS),"signal_years":[2019,2020,2021,2022],"sessions":len(dates),"tickers_ever_eligible":len(codes),"eligible_rows":eligible_rows,"features":len(names),"clusters":len(reps),"defined_pairs":len(pairs),"pairs_abs_ge_0_9":int(sum(v>=.9 for v,_,_ in pairs)),"top_pairs":[{"a":names[i],"b":names[j],"rho":float(corr[i,j]),"valid_days":int(valid_days[i,j])} for _,i,j in pairs[:20]],"representatives":[names[i] for i in reps],"adjustment":"provisional causal KRX base-price ratios; raw volume not split-adjusted","feature_transforms":["AO divided by causal close","force index rescaled to raw KRW price units"],"forward_labels_read":False,"holdout_read":False}
     (out/"summary.json").write_text(json.dumps(meta,indent=2),encoding="utf-8")
     print(json.dumps(meta),flush=True)
-    from .market_patterns import forward_labels,summarize
-    e=eligible.loc[dates,codes]
-    op=p.open.loc[dates,codes]/scale.loc[dates,codes]
-    cl=(p.close.where(p.traded)).loc[dates,codes]/scale.loc[dates,codes]
     def study(h):
-        y=forward_labels(op,cl,e,h)
-        return summarize(cube,names,y,e,dates,h)
+        y=array_labels(*prepared,h)
+        return summarize(cube,names,y,prepared[2],prepared[3],h)
     # Two bounded workers keep aggregate-only outputs and memory use controlled.
     with ThreadPoolExecutor(max_workers=2) as pool:
         result=pd.concat(list(pool.map(study,(1,3,5,10,20))),ignore_index=True)
