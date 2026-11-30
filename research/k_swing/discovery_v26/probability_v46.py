@@ -10,7 +10,7 @@ HORIZONS=(1,3,5,10,20)
 def paths(cl,op,hi,lo,eligible,years,h):
     if h not in HORIZONS or np.any((years<2019)|(years>2024)):raise ValueError("Invalid research horizon/calendar")
     if any(a.shape!=cl.shape for a in (op,hi,lo,eligible)) or len(years)!=len(cl):raise ValueError("Shape mismatch")
-    result={k:np.full(cl.shape,np.nan,dtype=np.float32) for k in ("close","high","low","trend")}
+    result={k:np.full(cl.shape,np.nan,dtype=np.float64) for k in ("close","high","low","trend")}
     n=len(cl)-h
     if n<=0:return result
     c=cl[:n];ok=eligible[:n]&np.isfinite(c)&(c>0)&(((years[:n]-2019)//2)==((years[h:]-2019)//2))[:,None]
@@ -25,7 +25,7 @@ def paths(cl,op,hi,lo,eligible,years,h):
         close=cl[h:]/c-1
         for k,v in (("close",close),("high",mx/c-1),("low",mn/c-1)):
             result[k][:n]=np.where(ok,v,np.nan)
-        if h==20:result["trend"][:n]=np.where(ok,(close>=.05)&(total/ab>=.4)&(pos>=12),np.nan)
+        if h==20:result["trend"][:n]=np.where(ok,(close>=.05-1e-12)&(total/ab>=.4)&(pos>=12),np.nan)
     return result
 
 def labels(p,kind,threshold):
@@ -34,7 +34,7 @@ def labels(p,kind,threshold):
         return a,np.where(np.isfinite(b),(b<=-.05).astype(float),np.nan)
     a=p["close"] if kind=="close" else p["high"]
     b=p["close"] if kind=="close" else p["low"]
-    return np.where(np.isfinite(a),(a>=threshold).astype(float),np.nan),np.where(np.isfinite(b),(b<=-threshold).astype(float),np.nan)
+    return np.where(np.isfinite(a),(a>=threshold-1e-12).astype(float),np.nan),np.where(np.isfinite(b),(b<=-threshold+1e-12).astype(float),np.nan)
 
 def selected_indices(score,e,fraction):
     ix=np.flatnonzero(e&np.isfinite(score))
@@ -110,3 +110,53 @@ def gate_probability(summary,nodes,finite):
     a=summary["top"]["0.05"]
     if a["p"] is None or a["p"]>.05/6:return "WEAK_BLOCK_EVIDENCE"
     return None
+
+def map_grid(x,p,e,names):
+    """Precompute signal-only top/bottom sets once per day for the twelve outcomes."""
+    specs=[(kind,t) for kind in ("close","touch") for t in THRESHOLDS]
+    k=len(specs);f=len(names)
+    counts=np.zeros((k,3),dtype=np.int64)
+    selected=np.zeros((k,2*f,3),dtype=np.int64)
+    rates=np.zeros((k,3),float)
+    per=np.zeros((k,2*f,3),float)
+    con=np.zeros((k,f),float);con_days=np.zeros(k,int)
+    # rates: count of dates, sum of base up and down rates.
+    # per: count of dates, sum selected precision, sum matched-date base.
+    for i,(a,m) in enumerate(zip(x,e)):
+        ix=np.flatnonzero(m)
+        if not len(ix):continue
+        aa=a[ix]
+        top=np.zeros((len(ix),2*f),dtype=np.int32)
+        if len(ix)>=100:
+            for j in range(f):
+                top[selected_indices(aa[:,j],np.ones(len(ix),bool),.1),2*j]=1
+                top[selected_indices(-aa[:,j],np.ones(len(ix),bool),.1),2*j+1]=1
+        pp={key:p[key][i,ix] for key in ("close","high","low")}
+        for j,(kind,thr) in enumerate(specs):
+            y=pp["close"] if kind=="close" else pp["high"]
+            d=pp["close"] if kind=="close" else pp["low"]
+            ok=np.isfinite(y)&np.isfinite(d);n=int(ok.sum())
+            if not n:continue
+            win=ok&(y>=thr-1e-12);lose=ok&(d<=-thr+1e-12)
+            w=int(win.sum());l=int(lose.sum())
+            counts[j]+=[n,w,l];rates[j]+=[1,w/n,l/n]
+            if w>=5 and n-w>=5:
+                con[j]+=aa[win].mean(0)-aa[ok&~win].mean(0);con_days[j]+=1
+            sel=top.sum(0);obs=top[ok].sum(0);hit=top[win].sum(0)
+            selected[j,:,0]+=sel;selected[j,:,1]+=obs;selected[j,:,2]+=hit
+            z=obs>0;per[j,z,0]+=1;per[j,z,1]+=hit[z]/obs[z];per[j,z,2]+=w/n
+    rows=[]
+    for j,(kind,t) in enumerate(specs):
+        n,w,d=counts[j];nd=rates[j,0];features={}
+        for z,name in enumerate(names):
+            item=dict(contrast=float(con[j,z]/con_days[j]) if con_days[j] else None,contrast_days=int(con_days[j]))
+            for side,col in (("top",2*z),("bottom",2*z+1)):
+                s,o,h=selected[j,col];days,sr,br=per[j,col]
+                item[side]=dict(selected=int(s),observed=int(o),events=int(h),days=int(days),
+                  precision=float(sr/days) if days else None,lift=float(sr/br) if br>0 else None,
+                  coverage=float(o/s) if s else None)
+            features[name]=item
+        rows.append(dict(kind=kind,threshold=t,signal_rows=int(e.sum()),observable=int(n),events=int(w),down_events=int(d),
+          coverage=float(n/e.sum()) if e.sum() else None,base_rate=float(rates[j,1]/nd) if nd else None,
+          down_rate=float(rates[j,2]/nd) if nd else None,features=features))
+    return rows
