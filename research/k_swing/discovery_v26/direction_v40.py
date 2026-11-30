@@ -71,10 +71,10 @@ def trend_metrics(s,y,g,n,e,constant):
         if np.unique(a).size<2:continue
         top=rankdata(a)/len(a)>.9
         if not top.any():continue
-        ic=rank_ic(a,b) if np.unique(b).size>1 else np.nan
+        ic=float(np.corrcoef(rankdata(a),rankdata(b))[0,1]) if np.unique(b).size>1 else np.nan
         rows.append([ic,b.mean(),b[top].mean(),c[top].mean(),d[top].mean(),((a-b)**2).mean(),((constant-b)**2).mean()])
     keys=("event_ic","base_rate","top_event_rate","top_gross","top_net","brier","constant_brier")
     if not rows:return dict(days=0,paired_rows=paired)
     z=np.asarray(rows);r={k:float(np.mean(z[np.isfinite(z[:,j]),j])) if np.isfinite(z[:,j]).any() else None for j,k in enumerate(keys)}
-    r.update(days=len(rows),paired_rows=paired,ic_days=int(np.isfinite(z[:,0]).sum()),lift=r["top_event_rate"]/r["base_rate"] if r["base_rate"]>0 else None,sufficient=len(rows)>=100)
+    r.update(days=len(rows),paired_rows=paired,ic_days=int(np.isfinite(z[:,0]).sum()),lift=r["top_event_rate"]/r["base_rate"] if r["base_rate"]>0 else None,sufficient=int(np.isfinite(z[:,0]).sum())>=100)
     return r
