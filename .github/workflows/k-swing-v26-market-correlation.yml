@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - '.github/workflows/k-swing-v26-market-correlation.yml'
+      - 'research/k_swing/discovery_v26/market_*.py'
+      - 'research/k_swing/tests/test_market_correlation_v26.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -33,19 +35,21 @@ jobs:
           for y in 2017 2018 2019 2020 2021 2022; do
             curl -fsSL --retry 3 --max-time 180 -o "$RUNNER_TEMP/marcap/marcap-$y.parquet" "https://raw.githubusercontent.com/FinanceData/marcap/$REF/data/marcap-$y.parquet"
           done
-      - name: Run daily pairwise Spearman and aggregate clusters
+      - name: Run Track A correlations and Track B outcome groups
         run: python -m research.k_swing.discovery_v26.market_correlation --data "$RUNNER_TEMP/marcap" --private "$RUNNER_TEMP/track-a" --out v26-track-a-public
       - name: Publish aggregate summary
         run: |
           echo '## Track A market correlation' >> "$GITHUB_STEP_SUMMARY"
-          echo '\`\`\`json' >> "$GITHUB_STEP_SUMMARY"
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"
           cat v26-track-a-public/summary.json >> "$GITHUB_STEP_SUMMARY"
-          echo '\`\`\`' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: kswing-v26-track-a-aggregate-only
           path: v26-track-a-public/
           retention-days: 7
+          if-no-files-found: ignore
       - name: Remove private source and intermediate data
         if: always()
         run: rm -rf "$RUNNER_TEMP/marcap" "$RUNNER_TEMP/track-a"
