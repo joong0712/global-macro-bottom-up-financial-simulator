@@ -7,8 +7,11 @@ def forward_labels(open_,close,eligible,h):
     if not (open_.index.equals(close.index) and open_.columns.equals(close.columns) and eligible.index.equals(close.index) and eligible.columns.equals(close.columns)):
         raise ValueError("Unaligned panels")
     d=close.index
-    if not d.is_unique or not d.is_monotonic_increasing or d.hasnans or not np.all((d.year>=2019)&(d.year<=2022)):
-        raise ValueError("Only sorted 2019-2022 sessions")
+    if not isinstance(d,pd.DatetimeIndex):
+        raise ValueError("Only sorted 2019-2022 sessions: index is not DatetimeIndex")
+    checks={"unique":bool(d.is_unique),"sorted":bool(d.is_monotonic_increasing),"nonmissing":not bool(d.hasnans),"nonempty":bool(len(d)),"within_window":bool(np.asarray((d.year>=2019)&(d.year<=2022)).all())}
+    if not all(checks.values()):
+        raise ValueError(f"Only sorted 2019-2022 sessions: checks={checks}, n={len(d)}")
     block=pd.Series((d.year-2019)//2,index=d)
     same=block.eq(block.shift(-h))
     entry=open_.shift(-1); exit_=close.shift(-h)
