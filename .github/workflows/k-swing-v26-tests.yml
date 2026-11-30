@@ -1,0 +1,30 @@
+name: K-SWING v26 synthetic tests
+on:
+  pull_request:
+    paths:
+      - 'research/k_swing/**'
+      - '.github/workflows/k-swing-v26-tests.yml'
+  push:
+    branches: [research/k-swing-v26-indicator-discovery]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        pandas: ['2.2.3', '3.0.0']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install "pandas==${{ matrix.pandas }}" numpy scipy pytest
+      - run: python -m pytest -q research/k_swing/tests/test_indicators_v26.py research/k_swing/tests/test_discovery_v26.py research/k_swing/tests/test_integration_v26.py --junitxml=v26-tests.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v26-tests-pandas-${{ matrix.pandas }}
+          path: v26-tests.xml
