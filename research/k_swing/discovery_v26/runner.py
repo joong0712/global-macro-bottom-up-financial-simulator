@@ -6,6 +6,11 @@ from .common import validate, blocks
 from . import redundancy, patterns, predictive, incremental
 from ..indicators_v26 import compute
 
+def flatten(frame):
+    if not frame.index.is_unique or not frame.columns.is_unique:
+        raise ValueError('Duplicate panel axes')
+    return pd.Series(frame.to_numpy().reshape(-1), index=pd.MultiIndex.from_product([frame.index,frame.columns],names=['date','ticker']))
+
 def labels(open_,close,eligible):
     if not open_.index.equals(close.index) or not open_.columns.equals(close.columns) or not eligible.index.equals(close.index) or not eligible.columns.equals(close.columns):
         raise ValueError("Unaligned panel")
@@ -18,7 +23,7 @@ def labels(open_,close,eligible):
         end=dates.shift(-h)
         block=(dates.dt.year-2019)//2
         same=block.eq((end.dt.year-2019)//2)&dates.dt.year.between(2019,2022)
-        out[h]=y.where(eligible).loc[same].stack(dropna=False)
+        out[h]=flatten(y.where(eligible).loc[same])
     return pd.DataFrame(out).rename_axis(index=["date","ticker"])
 
 def quantiles(f,t):
@@ -37,7 +42,7 @@ def run(close,open_,amount,market,eligible,legacy,baseline_controls):
     legacy=validate(legacy); baseline_controls=validate(baseline_controls)
     t=validate(labels(open_,close,eligible))
     def make(n):
-        return {f"{k}_{n}":v.where(eligible).stack(dropna=False).rename_axis(index=["date","ticker"]) for k,v in compute(close,amount,market,n).items()}
+        return {f"{k}_{n}":flatten(v.where(eligible)) for k,v in compute(close,amount,market,n).items()}
     with ThreadPoolExecutor(max_workers=4) as pool:
         f=pd.DataFrame({k:v for d in pool.map(make,(5,10,20,60)) for k,v in d.items()})
         f=validate(f.loc[f.index.get_level_values("date").year>=2019])
