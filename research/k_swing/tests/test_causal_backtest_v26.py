@@ -56,3 +56,45 @@ def test_limit_up_and_invalid_block():
     assert r.counters["blocked_entry"]==1 and r.trades.empty
     with pytest.raises(ValueError,match="research block"):
         run(p,{},2,"2020-01-02","2021-01-01",e,a,PRIMARY,data_end=pd.Timestamp("2021-01-05"))
+
+
+def test_exact_roundtrip_costs_and_cash_conservation():
+    from research.k_swing.pipeline import config
+    p,e,a=fixture()
+    d=p.sessions
+    result=run(p,{d[0]:["000010"]},2,str(d[0].date()),str(d[0].date()),e,a,
+               PRIMARY.with_(top_n=1),data_end=d[2])
+    slip=config.slippage(a.iloc[0,0])
+    fee=config.COMMISSION
+    tax=config.sell_tax(d[2])
+    expected=(1-slip)*(1-fee-tax)/((1+slip)*(1+fee))
+    assert result.trades.iloc[0].net_return==pytest.approx(expected-1)
+    assert result.counters["terminal_cash_only_nav"]==pytest.approx(.5+.5*expected)
+    np.testing.assert_allclose(result.daily.marked_nav,result.daily.cash+result.daily.invested*result.daily.marked_nav)
+
+def test_split_does_not_create_phantom_loss():
+    p,e,a=fixture()
+    for name in ("open","high","low","close","base"):
+        getattr(p,name).iloc[2:]=50.
+    p.factor.iloc[2]=.5
+    result=evaluate(p,e,a)
+    assert result.trades.iloc[0].gross_return==pytest.approx(0)
+    assert result.counters["terminal_cash_only_nav"]==pytest.approx(1.)
+
+def test_limit_down_exit_is_delayed():
+    p,e,a=fixture()
+    p.close.iloc[2]=70.
+    result=evaluate(p,e,a)
+    assert result.trades.iloc[0].exit_date==p.sessions[3]
+    assert result.counters["delayed_exit"]==1
+
+def test_unresolved_sleeve_cannot_reuse_invested_capital():
+    p,e,a=fixture()
+    d=p.sessions
+    p.volume.iloc[2]=0.
+    result=run(p,{d[0]:["000010"],d[2]:["000010"]},2,str(d[0].date()),str(d[2].date()),e,a,
+               PRIMARY.with_(top_n=1,zero_cost=True),data_end=d[4])
+    assert result.counters["filled"]==1
+    assert result.counters["blocked_entry"]==1
+    assert result.daily.cash.ge(0).all()
+    assert result.counters["terminal_cash_only_nav"]==pytest.approx(1.)
