@@ -2,13 +2,14 @@
 import numpy as np
 import pandas as pd
 
-def conditional_difference(value,condition,valid):
+def conditional_difference(value,condition,valid,negative=None):
     a=value.where(valid)
     pos=condition.where(valid)
     n=pos.eq(True).rolling(20,min_periods=20).sum()
-    m=pos.eq(False).rolling(20,min_periods=20).sum()
+    neg=pos.eq(False) if negative is None else negative.where(valid).eq(True)
+    m=neg.rolling(20,min_periods=20).sum()
     x=a.where(pos.eq(True),0).rolling(20,min_periods=20).sum()
-    y=a.where(pos.eq(False),0).rolling(20,min_periods=20).sum()
+    y=a.where(neg,0).rolling(20,min_periods=20).sum()
     full=valid.rolling(20,min_periods=20).sum().eq(20)
     return (x/n.where(n>=5)-y/m.where(m>=5)).where(full)
 
@@ -17,14 +18,14 @@ def features(op,hi,lo,cl,q,ret,gap,intraday,shock,resid):
         return x.rolling(20,min_periods=20).mean()/x.abs().rolling(20,min_periods=20).mean().where(lambda v:v>0)
     loc=(cl-lo)/(hi-lo).where(lambda v:v>0)-.5
     full=loc.notna()&shock.notna()
-    valid=intraday.notna()&gap.notna()&gap.ne(0)
+    valid=intraday.notna()&gap.notna()
     vol=resid.rolling(20,min_periods=20).std(ddof=0)*np.sqrt(5)
     d={
         "F01":efficiency(intraday),"F02":efficiency(gap),
         "F03":conditional_difference(loc,shock.gt(0),full),
         "F04":ret.rolling(20,min_periods=20).corr(shock),
         "F05":resid.rolling(5,min_periods=5).sum()/vol.where(vol>0),
-        "F06":conditional_difference(intraday,gap.gt(0),valid),
+        "F06":conditional_difference(intraday,gap.gt(0),valid,negative=gap.lt(0)),
         "F07":np.log(q.rolling(5,min_periods=5).median()/q.rolling(20,min_periods=20).median()),
         "F08":(np.log(cl/lo)-np.log(hi/cl)).rolling(20,min_periods=20).mean(),
     }
