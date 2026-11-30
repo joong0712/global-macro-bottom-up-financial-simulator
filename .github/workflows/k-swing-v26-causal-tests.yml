@@ -1,0 +1,25 @@
+name: K-SWING v26 causal backtest tests
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/k-swing-v26-causal-tests.yml'
+      - 'research/k_swing/discovery_v26/causal_backtest.py'
+      - 'research/k_swing/tests/test_causal_backtest_v26.py'
+permissions:
+  contents: read
+jobs:
+  causal:
+    if: github.head_ref == 'research/k-swing-v26-causal-backtest-prep'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        pandas: ['2.2.3', '3.0.0']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install "pandas==${{ matrix.pandas }}" numpy pytest
+      - run: python -m pytest -q research/k_swing/tests/test_causal_backtest_v26.py
