@@ -121,7 +121,13 @@ def run(root,out,kind):
                 if not np.array_equal(np.isfinite(s),ee):raise ValueError("Prediction coverage mismatch")
                 d=describe(s,ye,de,ee,min_names,prob=True,constant=baseconst)
                 daily[k]=(daily_brier(s,ye,ee,min_names),daily_precision(s,ye,de,ee,min_names,.01),daily_precision(s,ye,de,ee,min_names,.05))
-                rec["models"][k]=dict(metrics=d,swaps=swaps(pe,s,ye,de,ee,min_names),top_gap=top_gap(s,ye,ee,min_names),paired={})
+                valid=ee&np.isfinite(ye)&np.isfinite(s)
+                logloss=[]
+                for i,m in enumerate(valid):
+                    if m.sum()>=min_names:
+                        q=np.clip(s[i,m],1e-12,1-1e-12);t=ye[i,m]
+                        logloss.append(float(-np.mean(t*np.log(q)+(1-t)*np.log1p(-q))))
+                rec["models"][k]=dict(metrics=d,logloss=float(np.mean(logloss)) if logloss else None,swaps=swaps(pe,s,ye,de,ee,min_names),top_gap=top_gap(s,ye,ee,min_names),paired={})
                 if k=="old":continue
                 for j,metric in enumerate(("brier","precision1","precision5")):
                     delta=daily[k][j]-daily["old"][j];ok=np.isfinite(delta)
