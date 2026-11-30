@@ -53,3 +53,32 @@ def test_forbidden():
     x=sample()
     x.index=pd.MultiIndex.from_arrays([x.index.get_level_values(0)+pd.DateOffset(years=5),x.index.get_level_values(1)],names=["date","ticker"])
     with pytest.raises(ValueError): redundancy.analyze(x.to_frame())
+
+def test_constant_ic_no_warning():
+    import warnings
+    from research.k_swing.discovery_v26.common import daily_ic
+    x=sample()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert daily_ic(x*0,x).isna().all()
+
+def test_constant_redundancy_no_warning():
+    import warnings
+    x=sample()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        a=redundancy.analyze(pd.DataFrame({"constant":x*0,"variable":x}))
+    assert pd.isna(a["correlation"].loc["constant","variable"])
+    assert a["cluster"].nunique()==2
+
+def test_sparse_bootstrap_no_warning():
+    import warnings
+    s=pd.Series(np.r_[np.ones(40)*.1,np.full(960,np.nan)])
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        p=predictive.pvalue(s)
+    assert 0<p<=1
+    assert p>.05
+
+def test_insufficient_bootstrap():
+    assert predictive.pvalue(pd.Series(np.ones(39)))==1.
