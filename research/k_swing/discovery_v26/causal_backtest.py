@@ -33,13 +33,14 @@ class Result:
 
 
 def _arrays(panel: Panel):
+    scale = panel.factor.cumprod()
     return {
         "open": panel.open.to_numpy(),
         "close": panel.close.to_numpy(),
         "base": panel.base.to_numpy(),
         "volume": panel.volume.to_numpy(),
-        "adj_open": panel.adj_open.to_numpy(),
-        "adj_close": panel.adj_close.to_numpy(),
+        "adj_open": panel.open.div(scale).to_numpy(),
+        "adj_close": panel.close.div(scale).to_numpy(),
     }
 
 
@@ -51,6 +52,14 @@ def run(panel: Panel, picks: dict[pd.Timestamp, list[str]], horizon: int,
     data_end = sessions[-1] if data_end is None else pd.Timestamp(data_end)
     if data_end >= pd.Timestamp("2023-01-01") or sessions[-1] >= pd.Timestamp("2023-01-01"):
         raise ValueError("Research dates must remain before 2023")
+    start, end = pd.Timestamp(signal_start), pd.Timestamp(signal_end)
+    if not (2019 <= start.year <= end.year <= 2022 and (start.year-2019)//2 == (end.year-2019)//2 == (data_end.year-2019)//2 and start <= end <= data_end):
+        raise ValueError("Signal and exit must stay in one research block")
+    if not sessions.is_unique or not sessions.is_monotonic_increasing or sessions.hasnans:
+        raise ValueError("Invalid sessions")
+    for frame in (eligible,avg_turnover):
+        if not frame.index.equals(sessions) or not frame.columns.equals(panel.close.columns):
+            raise ValueError("Unaligned execution inputs")
     if horizon < 1 or settings.top_n < 1:
         raise ValueError("Invalid horizon or allocation")
     last_data_idx = int(sessions.searchsorted(data_end, side="right") - 1)
@@ -79,7 +88,8 @@ def run(panel: Panel, picks: dict[pd.Timestamp, list[str]], horizon: int,
 
     elig = eligible.to_numpy()
     adj_close = a["adj_close"]
-    ret_cc = adj_close[1:] / adj_close[:-1] - 1  # ret_cc[d-1] = return on day d
+    with np.errstate(divide="ignore",invalid="ignore"):
+        ret_cc = adj_close[1:] / adj_close[:-1] - 1  # ret_cc[d-1] = return on day d
 
     d = first_sig + 1
     while True:
@@ -101,7 +111,7 @@ def run(panel: Panel, picks: dict[pd.Timestamp, list[str]], horizon: int,
                 c = col_of[code]
                 counters["slots"] += 1
                 o, b, v = a["open"][d, c], a["base"][d, c], a["volume"][d, c]
-                if not elig[sig,c] or not (v > 0 and o > 0 and b > 0 and a["adj_open"][d,c] > 0) or o / b - 1 >= config.LIMIT_BAND:
+                if alloc <= 0 or not elig[sig,c] or not (v > 0 and o > 0 and b > 0 and np.isfinite(a["adj_open"][d,c]) and a["adj_open"][d,c] > 0 and np.isfinite(turnover[sig,c])) or o / b - 1 >= config.LIMIT_BAND:
                     counters["blocked_entry"] += 1
                     continue
                 slip = config.slippage(turnover[sig, c]) * cm
@@ -122,7 +132,7 @@ def run(panel: Panel, picks: dict[pd.Timestamp, list[str]], horizon: int,
             exit_now, reason = False, "planned"
             if d >= p.planned_exit_idx:
                 c, b = p.col, a["base"][d, p.col]
-                traded = a["volume"][d, c] > 0 and a["close"][d, c] > 0 and b > 0 and a["adj_close"][d,c] > 0
+                traded = a["volume"][d, c] > 0 and a["close"][d, c] > 0 and b > 0 and np.isfinite(a["adj_close"][d,c]) and a["adj_close"][d,c] > 0
                 locked = b > 0 and a["close"][d, c] / b - 1 <= -config.LIMIT_BAND
                 if traded and not locked:
                     exit_now = True
@@ -154,7 +164,7 @@ def run(panel: Panel, picks: dict[pd.Timestamp, list[str]], horizon: int,
                            "marked_nav": value, "cash": float(sleeves_cash.sum()),
                            "unresolved_mark": float(sum(p.value for p in positions if d >= p.planned_exit_idx))})
         prev_value = value
-        if d >= window_end or (d > last_sig and not positions):
+        if d >= window_end:
             break
         d += 1
 
