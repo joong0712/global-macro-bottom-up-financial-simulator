@@ -66,3 +66,33 @@ def test_market_pattern_forbidden_year():
     x=pd.DataFrame([100.,100.],index=pd.to_datetime(["2022-12-29","2023-01-02"]))
     with pytest.raises(ValueError,match="2019-2022"):
         forward_labels(x,x,x.notna(),1)
+
+
+def test_duplicate_dates_fail_closed():
+    from research.k_swing.discovery_v26.market_patterns import prepare_labels
+    d=pd.DatetimeIndex(["2020-01-02","2020-01-02"])
+    x=pd.DataFrame([100.,101.],index=d)
+    with pytest.raises(ValueError,match="unique.*False"):
+        prepare_labels(x,x,x.notna())
+
+def test_parallel_array_labels_match_reference():
+    from concurrent.futures import ThreadPoolExecutor
+    from research.k_swing.discovery_v26.market_patterns import prepare_labels,array_labels
+    d=pd.bdate_range("2019-12-02","2022-01-31")
+    rng=np.random.default_rng(26)
+    op=pd.DataFrame(rng.uniform(80,120,(len(d),4)),index=d)
+    cl=pd.DataFrame(rng.uniform(80,120,(len(d),4)),index=d)
+    op.iloc[5,0]=np.nan
+    cl.iloc[20,1]=0
+    e=op.notna()
+    e.iloc[3,2]=False
+    prepared=prepare_labels(op,cl,e)
+    assert all(not a.flags.writeable for a in prepared)
+    hs=(1,3,5,10,20)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        parallel=list(pool.map(lambda h:array_labels(*prepared,h),hs))
+    block=pd.Series((d.year-2019)//2,index=d)
+    for h,y in zip(hs,parallel):
+        expected=(cl.shift(-h).where(cl.shift(-h)>0)/op.shift(-1)-1).where(e).where(block.eq(block.shift(-h)),axis=0)
+        np.testing.assert_allclose(y,expected.to_numpy(),equal_nan=True)
+        np.testing.assert_array_equal(y,array_labels(*prepared,h))
