@@ -111,9 +111,11 @@ def run(root,out,kind):
             diag,terms=summary(pc,y[cm],down[cm],ec,w[cm],x[cm],vol[cm],turn[cm],market20[cm],marketvol[cm],cut)
             for k,v in diag["features"].items():effect_tests[period+":"+family+":"+k]=v["p"]
             outer,_=summary(pe,y[vm],down[vm],ee,w[vm],x[vm],vol[vm],turn[vm],market20[vm],marketvol[vm],cut)
+            outer.pop("terms",None)
             rec=dict(diagnosis=diag,outer_diagnosis=outer,models={},formulas={},abstained={})
             row["baselines"][family]=rec
-            pred={"old":pe};baseconst=float(np.nanmean(y[train][signal[train]]))
+            pred={"old":pe};ref=reference(z[train],signal[train],100)
+            baseconst=float(ref[1]+ref[3])
             for variant in ("intercept","repair"):
                 ids=[] if variant=="intercept" else [j for j,*_ in terms]
                 if variant=="repair" and not ids:
@@ -151,6 +153,24 @@ def run(root,out,kind):
             for k,m in rec["models"].items():
                 for comparator,pair in m["paired"].items():
                     for metric,v in pair.items():v["holm"]=hp[period+":"+family+":"+k+":"+comparator+":"+metric]
+    decisions={}
+    for family in ("multi","magnitude"):
+        evidence=[]
+        for row in report["folds"]:
+            models=row["baselines"].get(family,{}).get("models",{})
+            paired=models.get("repair",{}).get("paired",{})
+            def passes(metric):
+                for name in ("old","intercept"):
+                    v=paired.get(name,{})
+                    b=v.get("brier",{});p=v.get("precision",{})
+                    if b.get("delta") is None or p.get("delta") is None:return False
+                    if metric=="brier" and not (b["delta"]<0 and b["holm"]<.05 and p["delta"]>=-.005):return False
+                    if metric=="precision" and not (p["delta"]>0 and p["holm"]<.05 and b["delta"]<=.0002):return False
+                return True
+            evidence.append(dict(period=row["period"],brier=passes("brier"),precision=passes("precision")))
+        decisions[family]=dict(folds=evidence,development_pass=bool(len(evidence)==2 and (all(q["brier"] for q in evidence) or all(q["precision"] for q in evidence))))
+    report["decisions"]=decisions
+    print("REPAIR_DECISIONS "+json.dumps(decisions),flush=True)
     (out/"repair_summary.json").write_text(json.dumps(clean(report),allow_nan=False,indent=2))
     for row in report["folds"]:
         short={**row,"baselines":{k:{**v,"models":{j:{**m,"metrics":{"top":m["metrics"]["top"],"auc":m["metrics"].get("auc"),"brier":m["metrics"].get("brier"),"average_precision":m["metrics"].get("average_precision")}} for j,m in v.get("models",{}).items()}} for k,v in row["baselines"].items()}}
