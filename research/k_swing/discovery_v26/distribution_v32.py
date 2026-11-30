@@ -45,7 +45,7 @@ def fit(x,gross,net,eligible,method):
     else:raise ValueError("Unknown method")
     if not np.array_equal(c.classes_,[0,1,2]):raise ValueError("Unexpected class order")
     return dict(mean=mu,scale=sd,classifier=c,pos=p,neg=l,days=days,rows=len(w),
-                base_prob=np.bincount(cls,weights=w,minlength=3)/w.sum(),base_net=float(np.average(n,weights=w)))
+                base_prob=np.bincount(cls,weights=w,minlength=3)/w.sum(),base_net=float(np.average(n,weights=w)),method=method)
 
 def predict(model,x,eligible):
     mask=eligible&np.isfinite(x).all(axis=-1)
@@ -53,12 +53,19 @@ def predict(model,x,eligible):
     for i in range(len(x)):
         if not mask[i].any():continue
         z=((x[i,mask[i]]-model["mean"])/model["scale"]).astype(np.float32)
-        p=model["classifier"].predict_proba(z)
+        if model["method"]=="tree":
+            p=model["classifier"].booster_.predict(z,num_threads=2)
+            gain=model["pos"].booster_.predict(z,num_threads=2)
+            loss=model["neg"].booster_.predict(z,num_threads=2)
+        else:
+            p=model["classifier"].predict_proba(z)
+            gain=model["pos"].predict(z)
+            loss=model["neg"].predict(z)
         if not np.isfinite(p).all() or (p<0).any() or not np.allclose(p.sum(axis=1),1,atol=1e-6):
             raise ValueError("Invalid probability output")
         prob[i,mask[i]]=p
-        pos[i,mask[i]]=np.maximum(model["pos"].predict(z),0)
-        neg[i,mask[i]]=np.maximum(model["neg"].predict(z),0)
+        pos[i,mask[i]]=np.maximum(gain,0)
+        neg[i,mask[i]]=np.maximum(loss,0)
     down,up=prob[...,0],prob[...,2]
     scores={"N04":up,"N05":-down,"N06":np.log((up+.05)/(down+.05)),
             "N07":np.log((pos+.005)/(neg+.005)),"N10":pos-neg}
