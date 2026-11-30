@@ -90,24 +90,24 @@ def matched(rule,p,y,d,top,group=None):
     """Equal-date matched risk difference, same score quintile within top20."""
     if group is None:group=bins(p,top)
     daily=np.full((len(y),4),np.nan);nmatch=0;trigger=observed=known=0
-    raw=np.zeros(4);raw_n=0
+    raw=np.zeros(4);raw_n=0;matched_hit=np.full_like(daily,np.nan);matched_control=np.full_like(daily,np.nan)
     for i,(a,u,v,m,g) in enumerate(zip(rule,y,d,top,group)):
         z=m&np.isfinite(a);hit=z&(a==1)
         known+=int(z.sum());trigger+=int(hit.sum())
         ok=z&np.isfinite(u)&np.isfinite(v);h=ok&hit;observed+=int(h.sum())
         evt=np.column_stack([u,v,u*(1-v),(1-u)*v])
         if h.any():raw+=evt[h].sum(0);raw_n+=int(h.sum())
-        accum=np.zeros(4);n=0
+        accum=np.zeros(4);ah=np.zeros(4);ac=np.zeros(4);n=0
         for j in range(5):
             t=h&(g==j);c=ok&(a==0)&(g==j)
             if t.sum()<2 or c.sum()<2:continue
-            nn=int(t.sum());accum+=nn*(evt[t].mean(0)-evt[c].mean(0));n+=nn
-        if n:daily[i]=accum/n;nmatch+=n
+            nn=int(t.sum());aa=evt[t].mean(0);bb=evt[c].mean(0);accum+=nn*(aa-bb);ah+=nn*aa;ac+=nn*bb;n+=nn
+        if n:daily[i]=accum/n;matched_hit[i]=ah/n;matched_control[i]=ac/n;nmatch+=n
     ok=np.isfinite(daily[:,0]);halves=[daily[:len(y)//2],daily[len(y)//2:]]
     hm=[float(np.nanmean(a[:,0])) if np.isfinite(a[:,0]).any() else None for a in halves]
     hd=[int(np.isfinite(a[:,0]).sum()) for a in halves]
     avg=np.nanmean(daily,axis=0) if ok.any() else [None]*4
-    return dict(known=known,trigger=trigger,observed=observed,matched=nmatch,days=int(ok.sum()),coverage=observed/trigger if trigger else None,raw_rates=(raw/raw_n).tolist() if raw_n else [None]*4,delta=list(avg),halves=hm,half_days=hd,p=p_two(daily[:,0]))
+    return dict(known=known,trigger=trigger,observed=observed,matched=nmatch,days=int(ok.sum()),coverage=observed/trigger if trigger else None,raw_rates=(raw/raw_n).tolist() if raw_n else [None]*4,matched_trigger_rates=np.mean(matched_hit[ok],axis=0).tolist() if ok.any() else [None]*4,matched_control_rates=np.mean(matched_control[ok],axis=0).tolist() if ok.any() else [None]*4,delta=list(avg),halves=hm,half_days=hd,p=p_two(daily[:,0]))
 
 def conjunction(a,b):
     return np.where(np.isfinite(a)&np.isfinite(b),((a==1)&(b==1)).astype(np.float32),np.nan)
