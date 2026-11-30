@@ -5,14 +5,16 @@ import pandas as pd
 def ratio(a, b):
     return a.div(b.where(b.ne(0))).replace([np.inf, -np.inf], np.nan)
 
-def compute(close, amount, market, n=20):
+def compute(close, amount, market, n=20, *, research_end="2022-12-31"):
     if n not in (5, 10, 20, 60):
         raise ValueError("Unregistered window")
     if not close.index.equals(amount.index) or not close.columns.equals(amount.columns) or not close.index.equals(market.index):
         raise ValueError("Unaligned inputs")
     if not close.index.is_monotonic_increasing or not close.index.is_unique:
         raise ValueError("Invalid session index")
-    if len(close) and close.index.max() >= pd.Timestamp("2023-01-01"):
+    if research_end not in ("2022-12-31", "2024-12-31"):
+        raise ValueError("Unregistered research end")
+    if len(close) and close.index.max() > pd.Timestamp(research_end):
         raise ValueError("Forbidden evaluation dates")
     r = np.log(close.where(close.gt(0))).diff()
     q = amount.where(amount.gt(0))
